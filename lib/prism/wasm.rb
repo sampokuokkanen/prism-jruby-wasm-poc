@@ -10,14 +10,23 @@ require "monitor"
 
 module Prism # :nodoc:
   module LibRubyParser # :nodoc:
-    # Endive (run.endive) is bundled with JRuby 10.1+, so no extra jars are needed
+    # Endive (run.endive) is bundled with JRuby 10.1+. prism-wasm.jar holds prism.wasm compiled
+    # to JVM classes ahead of time (java/pom.xml). Without it, Endive interprets prism.wasm.
     WASM_PATH = ENV.fetch("PRISM_WASM", File.expand_path("prism.wasm", __dir__))
+    JAR_PATH = File.expand_path("prism-wasm.jar", __dir__)
+    COMPILED = File.exist?(JAR_PATH) && !ENV["PRISM_WASM_INTERPRET"]
 
     java_import "run.endive.wasm.Parser"
     java_import "run.endive.runtime.Instance"
     java_import "run.endive.runtime.ImportValues"
+    java_import "run.endive.runtime.ByteArrayMemory"
     java_import "run.endive.wasi.WasiPreview1"
     java_import "run.endive.wasi.WasiOptions"
+
+    if COMPILED
+      require JAR_PATH
+      java_import "io.github.sampokuokkanen.prism.wasm.PrismWasm"
+    end
 
     MONITOR = Monitor.new
 
@@ -27,8 +36,15 @@ module Prism # :nodoc:
           wasi = WasiPreview1.builder.with_options(WasiOptions.builder.build).build
           imports = ImportValues.builder.add_function(*wasi.to_host_functions).build
           # The module is a WASI reactor: Endive runs its _initialize export on build
-          inst = Instance.builder(Parser.parse(java.io.File.new(WASM_PATH)))
-            .with_import_values(imports).with_start(false).with_initialize(true).build
+          builder =
+            if COMPILED
+              # Compiled code is faster on byte[] memory, as in ruby/prism's java/wasm
+              Instance.builder(PrismWasm.load).with_machine_factory(PrismWasm.new.machine_factory)
+                .with_memory_factory { |limits| ByteArrayMemory.new(limits) }
+            else
+              Instance.builder(Parser.parse(java.io.File.new(WASM_PATH)))
+            end
+          inst = builder.with_import_values(imports).with_start(false).with_initialize(true).build
           @fn = Hash.new { |h, k| h[k] = inst.export(k) }
           inst
         end

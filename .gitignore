@@ -1,3 +1,4 @@
 /npm/
 *.sum
 files.txt
+/build/
