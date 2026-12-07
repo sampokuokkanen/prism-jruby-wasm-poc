@@ -3,33 +3,21 @@
 # typed: ignore
 
 # Mirrors the API of the C extension by running libprism compiled to
-# WebAssembly on the JVM with Chicory. Used on JRuby.
+# WebAssembly on the JVM with Endive. Used on JRuby.
 
 require "java"
 require "monitor"
 
 module Prism # :nodoc:
   module LibRubyParser # :nodoc:
-    # PoC: Chicory jars and prism.wasm come from local paths. A real build
-    # would ship them inside the gem (or use the copies JRuby bundles).
-    CHICORY = ENV.fetch("PRISM_CHICORY_DIR", File.expand_path("~/.m2/repository/com/dylibso/chicory"))
-    %w[wasm runtime wasi log].each { |name| require "#{CHICORY}/#{name}/1.7.5/#{name}-1.7.5.jar" }
+    # Endive (run.endive) is bundled with JRuby 10.1+, so no extra jars are needed
     WASM_PATH = ENV.fetch("PRISM_WASM", File.expand_path("prism.wasm", __dir__))
 
-    java_import "com.dylibso.chicory.wasm.Parser"
-    java_import "com.dylibso.chicory.runtime.Instance"
-    java_import "com.dylibso.chicory.runtime.ImportValues"
-    java_import "com.dylibso.chicory.wasi.WasiPreview1"
-    java_import "com.dylibso.chicory.wasi.WasiOptions"
-
-    # Chicory's runtime compiler turns the wasm into JVM bytecode (needs ASM).
-    COMPILE = ENV["PRISM_WASM_INTERPRET"].nil?
-    if COMPILE
-      require "#{CHICORY}/compiler/1.7.5/compiler-1.7.5.jar"
-      asm = File.expand_path("~/.m2/repository/org/ow2/asm")
-      %w[asm asm-commons asm-tree asm-analysis asm-util].each { |n| require "#{asm}/#{n}/9.9.1/#{n}-9.9.1.jar" }
-      java_import "com.dylibso.chicory.compiler.MachineFactoryCompiler"
-    end
+    java_import "run.endive.wasm.Parser"
+    java_import "run.endive.runtime.Instance"
+    java_import "run.endive.runtime.ImportValues"
+    java_import "run.endive.wasi.WasiPreview1"
+    java_import "run.endive.wasi.WasiOptions"
 
     MONITOR = Monitor.new
 
@@ -38,11 +26,9 @@ module Prism # :nodoc:
         @instance ||= begin
           wasi = WasiPreview1.builder.with_options(WasiOptions.builder.build).build
           imports = ImportValues.builder.add_function(*wasi.to_host_functions).build
-          builder = Instance.builder(Parser.parse(java.io.File.new(WASM_PATH)))
-            .with_import_values(imports).with_start(false)
-          builder.with_machine_factory { |i| MachineFactoryCompiler.compile(i) } if COMPILE
-          inst = builder.build
-          inst.export("_initialize").apply
+          # The module is a WASI reactor: Endive runs its _initialize export on build
+          inst = Instance.builder(Parser.parse(java.io.File.new(WASM_PATH)))
+            .with_import_values(imports).with_start(false).with_initialize(true).build
           @fn = Hash.new { |h, k| h[k] = inst.export(k) }
           inst
         end
