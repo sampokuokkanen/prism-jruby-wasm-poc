@@ -7,13 +7,15 @@ libprism compiled to WebAssembly (full-fields build from the `@ruby/prism`
 - `lib/prism.rb`, `lib/prism/**`: Prism's pure-Ruby side, from CRuby's default gem.
 - `lib/prism/wasm.rb`: backend mirroring the C extension API (`Prism::BACKEND = :WASM`).
 - `lib/prism/prism.wasm`: libprism wasm (from `@ruby/prism` 2.1.0).
-- `lib/prism/prism-wasm.jar`: `prism.wasm` compiled to JVM classes ahead of time with
-  Endive (`mvn -f java/pom.xml package`).
+- `lib/prism/prism-wasm.jar`: `prism.wasm` compiled ahead of time with Endive
+  (`mvn -f java/pom.xml package`): to native code for 64-bit Linux, macOS and Windows
+  (Endive's experimental Redline compiler, as in JRuby's own copy of prism.wasm), and
+  to JVM classes for other platforms.
 
 Needs JRuby 10.1 or later, which bundles the Endive runtime (1.2.0 in JRuby 10.1.4).
 `java/pom.xml` uses the same Endive version, since the compiled classes run on
-JRuby's copy of the runtime. Without the jar, or with `PRISM_WASM_INTERPRET=1`,
-Endive interprets `prism.wasm` instead.
+JRuby's copy of the runtime. `PRISM_WASM_BYTECODE=1` skips the native code. Without
+the jar, or with `PRISM_WASM_INTERPRET=1`, Endive interprets `prism.wasm` instead.
 
 ```
 jruby t1.rb
@@ -28,6 +30,18 @@ jruby t1.rb
   jruby dumpsum.rb stdlib-files.txt "$(ruby -e 'print RbConfig::CONFIG["rubylibdir"]')" > jruby.sum
   cmp cruby.sum jruby.sum
   ```
-- 3.8 MB of source (`stdlib-files.txt`), warm: `Prism.dump` ~1.6 s and
-  `Prism.parse` ~2 s with the compiled jar; ~25 s with Endive's interpreter.
-  JRuby's built-in parser takes ~0.01 s.
+- 3.8 MB of source (`stdlib-files.txt`, `jruby bench.rb`), warm:
+
+  | | `Prism.dump` | `Prism.load` |
+  |---|---|---|
+  | Native code | 0.15 s | 0.3 s |
+  | JVM bytecode | 1.6 s | 0.3 s |
+  | Endive's interpreter | ~25 s | 0.3 s |
+  | JRuby's own prism.wasm, native | 0.12 s | (fewer fields) |
+
+  `Prism.parse` is `Prism.dump` plus `Prism.load`. From a cold start, the
+  `dumpsum.rb` check above takes 0.5 s with native code and 2.4 s with bytecode.
+- The bytecode is slow because HotSpot never JIT-compiles a method over 8000 bytes
+  of bytecode. Prism's four biggest functions compile to 8 to 64 KB methods and run
+  in the JVM interpreter, which is where 80% of the time goes.
+  `-XX:-DontCompileHugeMethods` lifts the limit and brings `Prism.dump` to 0.5 s.

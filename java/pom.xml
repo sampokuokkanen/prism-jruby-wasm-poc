@@ -23,10 +23,16 @@
   </properties>
 
   <dependencies>
-    <!-- JRuby provides the runtime at run time -->
+    <!-- JRuby bundles these, and the redline runner that loads the native code -->
     <dependency>
       <groupId>run.endive</groupId>
       <artifactId>runtime</artifactId>
+      <version>${endive.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>run.endive</groupId>
+      <artifactId>redline-api-experimental</artifactId>
       <version>${endive.version}</version>
       <scope>provided</scope>
     </dependency>
@@ -49,7 +55,8 @@
             <configuration>
               <name>io.github.sampokuokkanen.prism.wasm.PrismWasm</name>
               <wasmFile>${project.basedir}/../lib/prism/prism.wasm</wasmFile>
-              <methodSplitting>true</methodSplitting>
+              <!-- Also compile to native code for 64-bit Linux, macOS and Windows, as JRuby's copy does -->
+              <redlineExperimental>true</redlineExperimental>
             </configuration>
           </execution>
         </executions>

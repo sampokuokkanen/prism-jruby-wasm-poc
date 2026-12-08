@@ -11,10 +11,13 @@ require "monitor"
 module Prism # :nodoc:
   module LibRubyParser # :nodoc:
     # Endive (run.endive) is bundled with JRuby 10.1+. prism-wasm.jar holds prism.wasm compiled
-    # to JVM classes ahead of time (java/pom.xml). Without it, Endive interprets prism.wasm.
+    # ahead of time (java/pom.xml), to native code for 64-bit Linux, macOS and Windows and to
+    # JVM classes for everything else. Without the jar, Endive interprets prism.wasm.
     WASM_PATH = ENV.fetch("PRISM_WASM", File.expand_path("prism.wasm", __dir__))
     JAR_PATH = File.expand_path("prism-wasm.jar", __dir__)
     COMPILED = File.exist?(JAR_PATH) && !ENV["PRISM_WASM_INTERPRET"]
+    # Set PRISM_WASM_BYTECODE=1 to skip the native code
+    BYTECODE_ONLY = !!ENV["PRISM_WASM_BYTECODE"]
 
     java_import "run.endive.wasm.Parser"
     java_import "run.endive.runtime.Instance"
@@ -37,7 +40,12 @@ module Prism # :nodoc:
           imports = ImportValues.builder.add_function(*wasi.to_host_functions).build
           # The module is a WASI reactor: Endive runs its _initialize export on build
           builder =
-            if COMPILED
+            if COMPILED && !BYTECODE_ONLY && PrismWasm.native_provider.present?
+              # Native code for this platform, run by the redline runner bundled in JRuby
+              PrismWasm.builder
+            elsif COMPILED
+              # About 10x slower than native: HotSpot never JIT-compiles a method over 8000 bytes
+              # of bytecode, and prism's biggest functions compile to methods larger than that.
               # Compiled code is faster on byte[] memory, as in ruby/prism's java/wasm
               Instance.builder(PrismWasm.load).with_machine_factory(PrismWasm.new.machine_factory)
                 .with_memory_factory { |limits| ByteArrayMemory.new(limits) }
