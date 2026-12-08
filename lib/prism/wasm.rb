@@ -44,8 +44,8 @@ module Prism # :nodoc:
               # Native code for this platform, run by the redline runner bundled in JRuby
               PrismWasm.builder
             elsif COMPILED
-              # About 10x slower than native: HotSpot never JIT-compiles a method over 8000 bytes
-              # of bytecode, and prism's biggest functions compile to methods larger than that.
+              # About 2x slower than native. The jar is built with methodSplitting, or prism's
+              # biggest functions would be too big for HotSpot to JIT-compile.
               # Compiled code is faster on byte[] memory, as in ruby/prism's java/wasm
               Instance.builder(PrismWasm.load).with_machine_factory(PrismWasm.new.machine_factory)
                 .with_memory_factory { |limits| ByteArrayMemory.new(limits) }

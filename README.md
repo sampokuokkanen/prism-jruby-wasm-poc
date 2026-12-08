@@ -13,8 +13,9 @@ libprism compiled to WebAssembly (full-fields build from the `@ruby/prism`
   to JVM classes for other platforms.
 
 Needs JRuby 10.1 or later, which bundles the Endive runtime (1.2.0 in JRuby 10.1.4).
-`java/pom.xml` uses the same Endive version, since the compiled classes run on
-JRuby's copy of the runtime. `PRISM_WASM_BYTECODE=1` skips the native code. Without
+The compiled classes run on JRuby's copy of the runtime, so `java/pom.xml` depends
+on that version. It compiles with Endive 1.3.0 for `methodSplitting`; the output
+only calls runtime APIs that 1.2.0 has. `PRISM_WASM_BYTECODE=1` skips the native code. Without
 the jar, or with `PRISM_WASM_INTERPRET=1`, Endive interprets `prism.wasm` instead.
 
 ```
@@ -35,13 +36,13 @@ jruby t1.rb
   | | `Prism.dump` | `Prism.load` |
   |---|---|---|
   | Native code | 0.15 s | 0.3 s |
-  | JVM bytecode | 1.6 s | 0.3 s |
+  | JVM bytecode | 0.3 s | 0.3 s |
+  | JVM bytecode without `methodSplitting` | 1.6 s | 0.3 s |
   | Endive's interpreter | ~25 s | 0.3 s |
   | JRuby's own prism.wasm, native | 0.12 s | (fewer fields) |
 
   `Prism.parse` is `Prism.dump` plus `Prism.load`. From a cold start, the
-  `dumpsum.rb` check above takes 0.5 s with native code and 2.4 s with bytecode.
-- The bytecode is slow because HotSpot never JIT-compiles a method over 8000 bytes
-  of bytecode. Prism's four biggest functions compile to 8 to 64 KB methods and run
-  in the JVM interpreter, which is where 80% of the time goes.
-  `-XX:-DontCompileHugeMethods` lifts the limit and brings `Prism.dump` to 0.5 s.
+  `dumpsum.rb` check above takes 0.55 s with native code and 2 s with bytecode.
+- HotSpot never JIT-compiles a method over 8000 bytes of bytecode. Prism's four
+  biggest functions compile to 8 to 64 KB methods. Without `methodSplitting` they
+  run in the JVM interpreter, which is where 80% of the time goes.
