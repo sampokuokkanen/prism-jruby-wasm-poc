@@ -75,15 +75,15 @@ module Prism # :nodoc:
         ptr
       end
 
-      # Runs pm_serialize_parse in the wasm instance and returns the
-      # serialized bytes as a binary String.
-      def serialize_parse(source, options)
+      # Runs pm_serialize_parse, pm_serialize_lex or pm_serialize_parse_lex in
+      # the wasm instance and returns the serialized bytes as a binary String.
+      def serialize(function, source, options)
         MONITOR.synchronize do
           buffer = call("pm_buffer_new")
           source_ptr = malloc_bytes(source.b)
           options_ptr = malloc_bytes(options)
           begin
-            call("pm_serialize_parse", buffer, source_ptr, source.bytesize, options_ptr)
+            call(function, buffer, source_ptr, source.bytesize, options_ptr)
             value = call("pm_buffer_value", buffer)
             length = call("pm_buffer_length", buffer)
             String.from_java_bytes(memory.read_bytes(value, length))
@@ -91,6 +91,21 @@ module Prism # :nodoc:
             call("free", options_ptr)
             call("free", source_ptr)
             call("pm_buffer_free", buffer)
+          end
+        end
+      end
+
+      # Runs one of the pm_string_query_* functions. Returns -1 (error), 0
+      # (false) or 1 (true), as pm_string_query_t.
+      def string_query(function, string, encoding_name)
+        MONITOR.synchronize do
+          string_ptr = malloc_bytes(string.b)
+          encoding_ptr = malloc_bytes(encoding_name.b)
+          begin
+            [call(function, string_ptr, string.bytesize, encoding_ptr)].pack("l").unpack1("l")
+          ensure
+            call("free", encoding_ptr)
+            call("free", string_ptr)
           end
         end
       end
@@ -160,9 +175,21 @@ module Prism # :nodoc:
       nil
     end
 
-    # PoC: lex, lex_file, parse_lex and parse_lex_file need
-    # pm_serialize_lex / pm_serialize_parse_lex, which this prism.wasm
-    # doesn't export.
+    def lex(code, **options)
+      lex_common(code, options)
+    end
+
+    def lex_file(filepath, **options)
+      lex_common(read_file(filepath, options), options)
+    end
+
+    def parse_lex(code, **options)
+      parse_lex_common(code, options)
+    end
+
+    def parse_lex_file(filepath, **options)
+      parse_lex_common(read_file(filepath, options), options)
+    end
 
     private
 
@@ -175,13 +202,25 @@ module Prism # :nodoc:
 
     def dump_common(source, options) # :nodoc:
       raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
-      dumped = LibRubyParser.serialize_parse(source, dump_options(options))
+      dumped = LibRubyParser.serialize("pm_serialize_parse", source, dump_options(options))
       dumped.freeze if options.fetch(:freeze, false)
       dumped
     end
 
     def parse_common(code, options) # :nodoc:
       Serialize.load_parse(code, dump_common(code, options), options.fetch(:freeze, false))
+    end
+
+    def lex_common(code, options) # :nodoc:
+      raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
+      serialized = LibRubyParser.serialize("pm_serialize_lex", code, dump_options(options))
+      Serialize.load_lex(code, serialized, options.fetch(:freeze, false))
+    end
+
+    def parse_lex_common(code, options) # :nodoc:
+      raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
+      serialized = LibRubyParser.serialize("pm_serialize_parse_lex", code, dump_options(options))
+      Serialize.load_parse_lex(code, serialized, options.fetch(:freeze, false))
     end
 
     # Options encoding, copied from prism/ffi.rb.
@@ -344,4 +383,36 @@ module Prism # :nodoc:
       values.pack(template)
     end
   end
+
+  # Class-level methods the C extension defines on StringQuery
+  class StringQuery # :nodoc:
+    class << self
+      def local?(string)
+        query("pm_string_query_local", string)
+      end
+
+      def constant?(string)
+        query("pm_string_query_constant", string)
+      end
+
+      def method_name?(string)
+        query("pm_string_query_method_name", string)
+      end
+
+      def keyword?(string)
+        query("pm_string_query_keyword", string)
+      end
+
+      private
+
+      def query(function, string)
+        case LibRubyParser.string_query(function, string, string.encoding.name)
+        when -1 then raise ArgumentError, "Invalid or non ascii-compatible encoding"
+        when 0 then false
+        when 1 then true
+        end
+      end
+    end
+  end
+
 end

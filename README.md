@@ -41,6 +41,9 @@ jruby t1.rb
   jruby dumpsum.rb stdlib-files.txt "$(ruby -e 'print RbConfig::CONFIG["rubylibdir"]')" > jruby.sum
   cmp cruby.sum jruby.sum
   ```
+- `Prism.lex`, `Prism.parse_lex` and `Prism::StringQuery` match CRuby on the same files
+  (`lexsum.rb`, run the same way), so IRB 1.19, which lexes with prism for
+  colorizing and indentation, runs on JRuby with this backend.
 - `Prism.dump` on 3.8 MB of source (`stdlib-files.txt`, `jruby bench.rb`), warm:
 
   | | `-Os` (this build) | `-Oz` (the npm package) |
