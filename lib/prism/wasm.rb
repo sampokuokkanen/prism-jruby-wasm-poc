@@ -78,6 +78,7 @@ module Prism # :nodoc:
       # Runs pm_serialize_parse, pm_serialize_lex or pm_serialize_parse_lex in
       # the wasm instance and returns the serialized bytes as a binary String.
       def serialize(function, source, options)
+        check_string(source)
         MONITOR.synchronize do
           buffer = call("pm_buffer_new")
           source_ptr = malloc_bytes(source.b)
@@ -97,6 +98,12 @@ module Prism # :nodoc:
 
       # Runs one of the pm_string_query_* functions. Returns -1 (error), 0
       # (false) or 1 (true), as pm_string_query_t.
+      # Raises the TypeError the C extension raises for a non-String
+      def check_string(value)
+        return if value.is_a?(String)
+        raise TypeError, "wrong argument type #{value.class} (expected String)"
+      end
+
       def string_query(function, string, encoding_name)
         MONITOR.synchronize do
           string_ptr = malloc_bytes(string.b)
@@ -201,10 +208,14 @@ module Prism # :nodoc:
     end
 
     def dump_common(source, options) # :nodoc:
-      raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
+      reject_raise_error(options)
       dumped = LibRubyParser.serialize("pm_serialize_parse", source, dump_options(options))
       dumped.freeze if options.fetch(:freeze, false)
       dumped
+    end
+
+    def reject_raise_error(options) # :nodoc:
+      raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
     end
 
     def parse_common(code, options) # :nodoc:
@@ -212,13 +223,13 @@ module Prism # :nodoc:
     end
 
     def lex_common(code, options) # :nodoc:
-      raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
+      reject_raise_error(options)
       serialized = LibRubyParser.serialize("pm_serialize_lex", code, dump_options(options))
       Serialize.load_lex(code, serialized, options.fetch(:freeze, false))
     end
 
     def parse_lex_common(code, options) # :nodoc:
-      raise ArgumentError, "PoC: raise_error is not supported yet" if options.delete(:raise_error)
+      reject_raise_error(options)
       serialized = LibRubyParser.serialize("pm_serialize_parse_lex", code, dump_options(options))
       Serialize.load_parse_lex(code, serialized, options.fetch(:freeze, false))
     end
@@ -406,6 +417,7 @@ module Prism # :nodoc:
       private
 
       def query(function, string)
+        LibRubyParser.check_string(string)
         case LibRubyParser.string_query(function, string, string.encoding.name)
         when -1 then raise ArgumentError, "Invalid or non ascii-compatible encoding"
         when 0 then false
@@ -414,5 +426,4 @@ module Prism # :nodoc:
       end
     end
   end
-
 end

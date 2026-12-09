@@ -43,7 +43,8 @@ jruby t1.rb
   ```
 - `Prism.lex`, `Prism.parse_lex` and `Prism::StringQuery` match CRuby on the same files
   (`lexsum.rb`, run the same way), so IRB 1.19, which lexes with prism for
-  colorizing and indentation, runs on JRuby with this backend.
+  colorizing and indentation, runs on JRuby with this backend. Not supported yet:
+  the `raise_error:` option, which raises `ArgumentError`.
 - `Prism.dump` on 3.8 MB of source (`stdlib-files.txt`, `jruby bench.rb`), warm:
 
   | | `-Os` (this build) | `-Oz` (the npm package) |
